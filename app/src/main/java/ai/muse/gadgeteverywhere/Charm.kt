@@ -10,6 +10,7 @@ import android.graphics.ColorFilter
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
@@ -27,7 +28,6 @@ import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
 import android.widget.Button
 import android.widget.FrameLayout
-import android.widget.ImageView
 import android.widget.TextView
 import ai.muse.gadgeteverywhere.Ui.dp
 import java.io.File
@@ -176,15 +176,17 @@ internal class StateSign(context: Context) : View(context) {
 }
 
 /** The last still of the user's own Muse, in the size and place of the live picture. */
-internal class PosterView(context: Context) : ImageView(context) {
+internal class PosterView(context: Context) : View(context) {
     private var picture: Bitmap? = null
-    init { scaleType = ScaleType.FIT_XY; importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
+    private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val whole = Rect()
+    init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
 
     fun show(bitmap: Bitmap?) {
         if (bitmap === picture) return
         picture = bitmap
-        setImageBitmap(bitmap)
         requestLayout()
+        invalidate()
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -200,6 +202,7 @@ internal class PosterView(context: Context) : ImageView(context) {
     var onSway: ((Float, Float, Float) -> Unit)? = null
 
     override fun onDraw(canvas: Canvas) {
+        val bitmap = picture ?: return
         if (beat > 0f) {
             val t = SystemClock.uptimeMillis() % 3_600_000 / 1000f * beat
             val wave = sin(t * 6.2832f)
@@ -208,8 +211,9 @@ internal class PosterView(context: Context) : ImageView(context) {
             canvas.rotate(turn, width / 2f, height * FEET)
             onSway?.invoke(1f + 0.006f * wave, 1f + 0.014f * wave, turn)
         }
-        super.onDraw(canvas)
-        if (beat > 0f && picture != null && isShown) postInvalidateOnAnimation()
+        whole.set(0, 0, width, height)
+        canvas.drawBitmap(bitmap, null, whole, paint)
+        if (beat > 0f && isShown) postInvalidateOnAnimation()
     }
 
     companion object {
