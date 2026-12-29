@@ -153,6 +153,7 @@ class GadgetService : Service() {
         }
     }
     private var bridge: DeviceBridge? = null
+    private var coverUnlock: CoverUnlock? = null
     private var state = "starting"
     private val playing = mutableSetOf<String>()
     private var inCall = false
@@ -175,6 +176,7 @@ class GadgetService : Service() {
         foreground()
         if (!destroyed && runner?.isAlive != true) bridge = DeviceBridge(this)
         if (!destroyed) WakeWord.serviceStarted()
+        if (!destroyed && !Hardware.isTv(this)) coverUnlock = CoverUnlock(this).also { it.start() }
     }
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (destroyed) return START_NOT_STICKY
@@ -310,6 +312,7 @@ class GadgetService : Service() {
     private fun button(label: Int, intent: PendingIntent): Notification.Action =
         Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(this, android.R.drawable.ic_menu_close_clear_cancel), getString(label), intent).build()
     override fun onDestroy() {
+        coverUnlock?.stop(); coverUnlock = null
         CallSession.hangUp("service_stopped")
         IncomingCall.makeWay()
         WakeWord.serviceStopped(failed = destroyed || state == "error")

@@ -133,6 +133,21 @@ class SettingsActivity : Activity() {
         section(R.string.settings_calls, R.string.settings_calls_help)
         toggle("call_full_duplex", R.string.call_full_duplex)
         toggle(IncomingCall.BLOCKED, R.string.incoming_block)
+        if (!Hardware.isTv(this)) {
+            section(R.string.charm_name, R.string.charm_unlock_help)
+            // Applies at once, like Hey Muse's switch: it is no part of the form.
+            group.addView(Switch(this).apply {
+                tag = "charm_unlock"
+                text = getString(R.string.charm_unlock)
+                setTextColor(getColor(R.color.ink))
+                isChecked = CoverUnlock.enabled(this@SettingsActivity)
+                setPadding(0, 18, 0, 18)
+                setOnCheckedChangeListener { _, on ->
+                    CoverUnlock.setEnabled(this@SettingsActivity, on)
+                    if (on && !Settings.canDrawOverlays(this@SettingsActivity)) Startup.openOverlaySettings(this@SettingsActivity)
+                }
+            })
+        }
         wakeSection = section(R.string.settings_wake, R.string.settings_wake_help).apply { tag = "wake_section" }
         wakePanel = group
         addWakeViews(group)

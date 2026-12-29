@@ -904,4 +904,6 @@
     <string name="charm_connecting">Connecting</string>
     <string name="charm_listening">Listening</string>
     <string name="charm_speaking">Speaking</string>
+    <string name="charm_unlock">Open when I unlock the folded phone</string>
+    <string name="charm_unlock_help">On a folded phone, unlocking the cover screen opens Muse Call right away. It needs Display over other apps, and the service has to run. No call starts by itself.</string>
 </resources>

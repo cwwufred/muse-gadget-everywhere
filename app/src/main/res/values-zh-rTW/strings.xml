@@ -695,4 +695,6 @@
     <string name="charm_connecting">連線中</string>
     <string name="charm_listening">聆聽中</string>
     <string name="charm_speaking">回答中</string>
+    <string name="charm_unlock">闔上手機解鎖時自動開啟</string>
+    <string name="charm_unlock_help">手機闔上時，解鎖外螢幕就會直接開啟 Muse 對話。需要允許「顯示在其他應用程式上層」，而且服務必須執行中。不會自動開始通話。</string>
 </resources>

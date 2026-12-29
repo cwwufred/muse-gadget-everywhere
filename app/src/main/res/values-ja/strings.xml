@@ -695,4 +695,6 @@
     <string name="charm_connecting">接続中</string>
     <string name="charm_listening">聞いています</string>
     <string name="charm_speaking">お話し中</string>
+    <string name="charm_unlock">折りたたんだままロックを解除したら開く</string>
+    <string name="charm_unlock_help">スマートフォンを閉じた状態でカバー画面のロックを解除すると、すぐに Muse 通話が開きます。「他のアプリの上に重ねて表示」の許可と、サービスの実行が必要です。通話が自動で始まることはありません。</string>
 </resources>

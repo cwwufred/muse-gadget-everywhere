@@ -106,15 +106,15 @@ jobs:
       - name: Package development APK and checksum
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/muse-razr3-${{ matrix.artifact }}.apk
+          cp app/build/outputs/apk/debug/app-debug.apk dist/muse-razr4-${{ matrix.artifact }}.apk
           cd dist
           sha256sum *.apk > SHA256SUMS
 
       - uses: actions/upload-artifact@v4
         with:
-          name: muse-razr3-${{ matrix.artifact }}
+          name: muse-razr4-${{ matrix.artifact }}
           path: |
-            dist/muse-razr3-${{ matrix.artifact }}.apk
+            dist/muse-razr4-${{ matrix.artifact }}.apk
             dist/SHA256SUMS
           retention-days: 14
           if-no-files-found: error
