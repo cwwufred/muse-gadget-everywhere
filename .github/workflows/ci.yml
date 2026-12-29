@@ -83,6 +83,12 @@ jobs:
       - name: Script tests (this job has the submodule)
         run: python3 -m unittest discover -s scripts -p 'test_*.py'
 
+      # One development key for all builds of this fork, so that a new APK installs over the last one.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: debug-keystore-${{ matrix.artifact }}
+
       - uses: gradle/actions/setup-gradle@v3
 
       - name: Compile and lint Android runtime
