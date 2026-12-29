@@ -1,5 +1,6 @@
 package ai.muse.gadgeteverywhere
 
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
@@ -10,7 +11,9 @@ import android.graphics.ColorFilter
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
+import android.graphics.RadialGradient
 import android.graphics.Rect
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
@@ -20,6 +23,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.PixelCopy
 import android.view.SurfaceView
@@ -129,6 +133,55 @@ internal class SmileBubble(private val size: Int) : Drawable() {
     @Deprecated("Deprecated in Java") override fun getOpacity() = PixelFormat.TRANSLUCENT
 }
 
+/** A see-through bubble with a light rim. It fills [part] of its bounds, so that the belly around it takes the press, too. */
+internal class FloatingBubble(private val part: Float) : Drawable() {
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = 0xE6FFFFFF.toInt() }
+    private val spot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xB3FFFFFF.toInt() }
+    private var radius = 0f
+
+    override fun onBoundsChange(bounds: Rect) {
+        radius = bounds.width() * part / 2f
+        if (radius <= 0f) return
+        rim.strokeWidth = radius * 0.045f
+        fill.shader = RadialGradient(bounds.exactCenterX() - radius * 0.25f, bounds.exactCenterY() - radius * 0.35f, radius * 1.35f,
+            intArrayOf(0xB3FFF6EF.toInt(), 0xA6FFCDB8.toInt(), 0xCCFFA98C.toInt()), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
+    }
+
+    override fun draw(canvas: Canvas) {
+        if (radius <= 0f) return
+        val x = bounds.exactCenterX(); val y = bounds.exactCenterY()
+        canvas.drawCircle(x, y, radius, fill)
+        canvas.drawCircle(x, y, radius - rim.strokeWidth / 2, rim)
+        canvas.save(); canvas.rotate(-38f, x, y)
+        canvas.drawOval(x - radius * 0.26f, y - radius * 0.86f, x + radius * 0.26f, y - radius * 0.72f, spot)
+        canvas.restore()
+    }
+
+    override fun setAlpha(alpha: Int) {}
+    override fun setColorFilter(filter: ColorFilter?) {}
+    @Deprecated("Deprecated in Java") override fun getOpacity() = PixelFormat.TRANSLUCENT
+}
+
+/** The bubble's soft shadow on the fur, darkest in the middle. */
+internal class SoftShadow : Drawable() {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    override fun onBoundsChange(bounds: Rect) {
+        if (bounds.isEmpty) return
+        paint.shader = RadialGradient(0f, 0f, 1f, intArrayOf(0x995B3A29.toInt(), 0x735B3A29, 0x005B3A29), floatArrayOf(0f, 0.6f, 1f), Shader.TileMode.CLAMP)
+    }
+    override fun draw(canvas: Canvas) {
+        if (bounds.isEmpty) return
+        canvas.save()
+        canvas.translate(bounds.exactCenterX(), bounds.exactCenterY()); canvas.scale(bounds.width() / 2f, bounds.height() / 2f)
+        canvas.drawCircle(0f, 0f, 1f, paint)
+        canvas.restore()
+    }
+    override fun setAlpha(alpha: Int) {}
+    override fun setColorFilter(filter: ColorFilter?) {}
+    @Deprecated("Deprecated in Java") override fun getOpacity() = PixelFormat.TRANSLUCENT
+}
+
 /** What the sign and the words tell. A video call has no sign of thinking: Muse does not send one. */
 internal enum class CharmState(val color: Int, val label: Int) {
     CONNECTING(0xFFF5A623.toInt(), R.string.charm_connecting),
@@ -200,6 +253,9 @@ internal class PosterView(context: Context) : View(context) {
     fun live(perSecond: Float) { beat = perSecond; invalidate() }
     /** Follows the swaying, so that what lies on Muse moves with it: scale across, scale up, degrees. */
     var onSway: ((Float, Float, Float) -> Unit)? = null
+    /** How far the belly is pressed in, 0 to 1; a little below 0 while it springs back. */
+    var press = 0f
+        set(value) { field = value; invalidate() }
 
     override fun onDraw(canvas: Canvas) {
         val bitmap = picture ?: return
@@ -207,9 +263,11 @@ internal class PosterView(context: Context) : View(context) {
             val t = SystemClock.uptimeMillis() % 3_600_000 / 1000f * beat
             val wave = sin(t * 6.2832f)
             val turn = 0.7f * sin(t * 3.1416f)
-            canvas.scale(1f + 0.006f * wave, 1f + 0.014f * wave, width / 2f, height * FEET)
+            val across = 1f + 0.006f * wave + 0.03f * press
+            val up = 1f + 0.014f * wave - 0.045f * press
+            canvas.scale(across, up, width / 2f, height * FEET)
             canvas.rotate(turn, width / 2f, height * FEET)
-            onSway?.invoke(1f + 0.006f * wave, 1f + 0.014f * wave, turn)
+            onSway?.invoke(across, up, turn)
         }
         whole.set(0, 0, width, height)
         canvas.drawBitmap(bitmap, null, whole, paint)
@@ -271,18 +329,29 @@ internal object CharmStill {
     }
 }
 
-/** Between calls: Muse's still with a round button on its belly, and one line when something is wrong. */
+/**
+ * Between calls: Muse's still with a bubble that floats over its belly, and one line when something is wrong. A press anywhere on
+ * the belly counts: the bubble sinks in, and Muse gives way.
+ */
+@SuppressLint("ClickableViewAccessibility")   // the touch listener only watches: the click stays the button's own
 internal class CharmIdle(context: Context, onTalk: () -> Unit, onMore: () -> Unit) {
     val poster = PosterView(context).apply { live(0.25f) }
     val talk: Button = Charm.button(context, context.getString(R.string.charm_talk_short), Charm.PEACH, Charm.PEACH_EDGE, Charm.COCOA, 19f).apply {
         tag = "charm_talk"
         contentDescription = context.getString(R.string.charm_talk)
-        background = Charm.sweet(context, Charm.PEACH, Charm.PEACH_EDGE, shine = false)
+        background = FloatingBubble(BUBBLE)
         includeFontPadding = false
         setCompoundDrawablesRelativeWithIntrinsicBounds(null, SmileBubble(context.dp(44)), null, null)
         compoundDrawablePadding = context.dp(2)
         minWidth = 0; minimumWidth = 0
         setOnClickListener { onTalk() }
+        setOnTouchListener { v, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); sink(1f) }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> sink(0f)
+            }
+            false
+        }
     }
     val message: TextView = TextView(context).apply {
         tag = "charm_message"
@@ -302,16 +371,56 @@ internal class CharmIdle(context: Context, onTalk: () -> Unit, onMore: () -> Uni
         setPadding(0, 0, 0, context.dp(5))
         setOnClickListener { onMore() }
     }
+    private val shadow = View(context).apply { background = SoftShadow(); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
     /** Lies over the still and moves as it does. */
-    private val belly = FrameLayout(context).apply { clipChildren = false; addView(talk, FrameLayout.LayoutParams(0, 0)) }
+    private val belly = FrameLayout(context).apply {
+        clipChildren = false
+        addView(shadow, FrameLayout.LayoutParams(0, 0))
+        addView(talk, FrameLayout.LayoutParams(0, 0))
+    }
+    private var pressing: ValueAnimator? = null
+    /** The bubble hovers by itself, also before there is a still that sways. */
+    private val hover = ValueAnimator.ofFloat(0f, 1f).apply {
+        duration = 1700; repeatCount = ValueAnimator.INFINITE; repeatMode = ValueAnimator.REVERSE
+        addUpdateListener { float(it.animatedValue as Float) }
+    }
+
+    private fun sink(to: Float) {
+        pressing?.cancel()
+        pressing = ValueAnimator.ofFloat(poster.press, to).apply {
+            duration = if (to > 0f) 90 else 420
+            interpolator = if (to > 0f) DecelerateInterpolator() else OvershootInterpolator(3f)
+            addUpdateListener { poster.press = it.animatedValue as Float; if (!hover.isRunning) float(0.5f) }
+            start()
+        }
+    }
+
+    /** [up], 0 to 1: the higher the bubble, the wider and fainter its shadow. Pressed, it lies on the fur. */
+    private fun float(up: Float) {
+        val press = poster.press
+        val high = (0.35f + 0.65f * up) * (1f - press)
+        talk.translationY = -talk.height * 0.06f * high
+        val size = 1f + 0.02f * high - 0.08f * press
+        talk.scaleX = size; talk.scaleY = size
+        shadow.scaleX = 0.92f + 0.12f * high; shadow.scaleY = shadow.scaleX
+        shadow.alpha = 1f - 0.3f * high
+    }
     val root = FrameLayout(context).apply {
         tag = "charm_idle"
         setBackgroundColor(Color.WHITE)
         addView(poster, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
         addView(belly, FrameLayout.LayoutParams(-1, -1))
+        clipChildren = false
         addView(message, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { topMargin = context.dp(12); marginStart = context.dp(14); marginEnd = context.dp(84) })
         addView(more, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { topMargin = context.dp(12); marginEnd = context.dp(14) })
         addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> place() }
+    }
+
+    init {
+        root.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) { hover.start() }
+            override fun onViewDetachedFromWindow(v: View) { hover.cancel(); pressing?.cancel(); poster.press = 0f }
+        })
     }
 
     init { poster.onSway = { across, up, turn -> belly.scaleX = across; belly.scaleY = up; belly.rotation = turn } }
@@ -326,7 +435,7 @@ internal class CharmIdle(context: Context, onTalk: () -> Unit, onMore: () -> Uni
         val top = (height - ph) / 2f - lift
         poster.translationY = -lift
         belly.pivotX = width / 2f; belly.pivotY = top + ph * PosterView.FEET
-        val size = (pw * SIZE).toInt().coerceIn(root.context.dp(96), root.context.dp(150))
+        val size = (pw * SIZE).toInt().coerceIn(root.context.dp(128), root.context.dp(200))
         val x = (width / 2f + pw * (BELLY_X - 0.5f) - size / 2f).toInt()
         val y = (top + ph * BELLY_Y - size / 2f).toInt()
         val at = talk.layoutParams as FrameLayout.LayoutParams
@@ -334,14 +443,16 @@ internal class CharmIdle(context: Context, onTalk: () -> Unit, onMore: () -> Uni
         root.post {
             at.width = size; at.height = size; at.leftMargin = x; at.topMargin = y
             val content = root.context.dp(44 + 2 + 23)
-            talk.setPadding(0, ((size - content) / 2 - root.context.dp(3)).coerceAtLeast(0), 0, root.context.dp(5))
+            talk.setPadding(0, ((size - content) / 2).coerceAtLeast(0), 0, 0)
             talk.layoutParams = at
+            val wide = (size * BUBBLE * 1.12f).toInt(); val flat = (size * BUBBLE * 0.98f).toInt()
+            shadow.layoutParams = FrameLayout.LayoutParams(wide, flat).apply { leftMargin = x + (size - wide) / 2; topMargin = y + (size - flat) / 2 + (size * 0.12f).toInt() }
         }
     }
 
     fun update(canTalk: Boolean, text: String) {
         talk.isEnabled = canTalk
-        talk.alpha = if (canTalk) 1f else 0.5f
+        talk.alpha = if (canTalk) 1f else 0.55f
         if (message.text.toString() != text) message.text = text
         message.visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
         poster.show(CharmStill.bitmap)
@@ -352,6 +463,8 @@ internal class CharmIdle(context: Context, onTalk: () -> Unit, onMore: () -> Uni
         /** The belly's middle and the button's width, as parts of Muse's picture. */
         const val BELLY_X = 0.515f
         const val BELLY_Y = 0.60f
-        const val SIZE = 0.42f
+        const val SIZE = 0.60f
+        /** The bubble itself is smaller than what takes the press. */
+        const val BUBBLE = 0.70f
     }
 }
