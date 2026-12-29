@@ -73,6 +73,8 @@ class CallActivity : Activity(), MuseScreen {
     /** The still of this call has been asked for. */
     private var stillOf: CallVideo? = null
     private var pictureSince = 0L
+    private var sizedSince = 0L
+    private var framesBefore = 0
     private var lastConnection = ""
     /** The transcript goes to its end, but is not there yet: new words came, or its height changes. */
     private var toEnd = false
@@ -437,7 +439,7 @@ class CallActivity : Activity(), MuseScreen {
             callLayer.requestApplyInsets()   // a view that comes later does not get them by itself
             if (!Hardware.isTv(this)) wholeScreen(view !== main)
         }
-        if (!show) { pictureSince = 0L; return }
+        if (!show) { pictureSince = 0L; sizedSince = 0L; return }
         if (Hardware.isTv(this)) { if (video.status.text.toString() != statusText) video.status.text = statusText } else follow(CallSession.level())
         showPicture()
     }
@@ -449,13 +451,15 @@ class CallActivity : Activity(), MuseScreen {
         video.picture.visibility = if (stopped) View.GONE else View.VISIBLE
         video.stopped.visibility = if (stopped) View.VISIBLE else View.GONE
         if (!Hardware.isTv(this)) {
-            val live = picture?.videoSize != null && !stopped
+            val sized = picture?.videoSize != null && !stopped
+            if (!sized) { sizedSince = 0L; framesBefore = picture?.renderedFrames ?: 0 } else if (sizedSince == 0L) sizedSince = SystemClock.elapsedRealtime()
+            // The live picture is there once it has really been drawn; not every decoder says so, hence the time.
+            val live = sized && ((picture?.renderedFrames ?: 0) >= framesBefore + 3 || SystemClock.elapsedRealtime() - sizedSince > DRAWN_MS)
             if (live && pictureSince == 0L) pictureSince = SystemClock.elapsedRealtime() else if (!live) pictureSince = 0L
-            val waiting = !live && !stopped && CharmStill.bitmap != null
-            video.poster.show(if (waiting) CharmStill.bitmap else null)
-            video.poster.visibility = if (waiting) View.VISIBLE else View.GONE
+            if (!live && !stopped) video.poster.show(CharmStill.bitmap)
+            video.curtain(!live && !stopped, stopped)
             // Muse stands on white, so white beside the picture makes it look as wide as the screen.
-            video.room.setBackgroundColor(if (live || waiting) Color.WHITE else Color.BLACK)
+            video.room.setBackgroundColor(if (stopped) Color.BLACK else Color.WHITE)
         }
         lendSurface()
     }
@@ -471,6 +475,7 @@ class CallActivity : Activity(), MuseScreen {
         video.sign.level = heard
         val words = getString(now.label)
         if (video.status.text.toString() != words) video.status.text = words
+        if (pictureSince == 0L) showPicture()   // nobody announces the first drawn frames
         val picture = CallSession.picture ?: return
         if (now != CharmState.LISTENING || stillOf === picture || pictureSince == 0L || SystemClock.elapsedRealtime() - pictureSince < STILL_AFTER_MS) return
         stillOf = picture
@@ -573,6 +578,7 @@ class CallActivity : Activity(), MuseScreen {
         private const val CHARM_ALIAS = ".CharmLauncher"
         /** Long enough for Muse to have settled in the picture. */
         private const val STILL_AFTER_MS = 2500L
+        private const val DRAWN_MS = 1000L
         private const val TRANSCRIPT_DP = 220
         private const val TRANSCRIPT_MIN_DP = 64
 
@@ -643,10 +649,26 @@ class CallActivity : Activity(), MuseScreen {
             contentDescription = screen.getString(R.string.call_picture)
             isFocusable = false
             holder.addCallback(screen.surfaceCallback)
-            if (!tv) zoom = Charm.ZOOM
+            if (!tv) side = screen.dp(Charm.SIDE_DP)
         }
         /** The last still, until the live picture comes. It lies over the picture, which is black until then. */
         val poster = PosterView(screen).apply { live(0.8f) }
+        /** White behind the still: it sways, and beside it the picture's black would show. */
+        private val cover = FrameLayout(screen).apply {
+            setBackgroundColor(Color.WHITE)
+            addView(poster, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+        }
+        private var closed = true
+
+        /** Closed until the live picture has been drawn, then it fades; [atOnce] for the words that take the picture's place. */
+        fun curtain(close: Boolean, atOnce: Boolean) {
+            if (tv || close == closed && !atOnce) return
+            closed = close
+            cover.animate().cancel()
+            if (close) { cover.alpha = 1f; cover.visibility = View.VISIBLE }
+            else if (atOnce) cover.visibility = View.GONE
+            else cover.animate().alpha(0f).setDuration(220).withEndAction { if (!closed) cover.visibility = View.GONE }
+        }
         /** In the picture's place, so that its last frame does not stay. */
         val stopped = Ui.bodyText(screen, 18f).apply {
             tag = "call_video_stopped"
@@ -655,24 +677,24 @@ class CallActivity : Activity(), MuseScreen {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             visibility = View.GONE
         }
-        val status = Ui.bodyText(screen, if (tv) 18f else 14f).apply {
+        val status = Ui.bodyText(screen, if (tv) 18f else 12.5f).apply {
             tag = "call_status"
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
         init { if (!tv) { status.setTextColor(Charm.COCOA); status.typeface = Typeface.create("sans-serif-rounded", Typeface.BOLD) } }
         val level = micLevel(screen)
         val sign = StateSign(screen)
-        val hangUp = (if (tv) hangUpButton(screen) else Charm.button(screen, screen.getString(R.string.call_hang_up), Charm.BERRY, Charm.BERRY_EDGE, Color.WHITE, 15f).apply {
+        val hangUp = (if (tv) hangUpButton(screen) else Charm.button(screen, screen.getString(R.string.call_hang_up), Charm.BERRY, Charm.BERRY_EDGE, Color.WHITE, 14f).apply {
             tag = "call_hangup"
             minWidth = 0; minimumWidth = 0
-            setPadding(screen.dp(15), 0, screen.dp(15), screen.dp(5))
+            setPadding(screen.dp(12), 0, screen.dp(12), screen.dp(5))
             setOnClickListener { CallSession.hangUp() }
         }).apply { if (Build.VERSION.SDK_INT >= 26) isFocusedByDefault = true }
         /** What the picture does not cover shows here. */
         val room = FrameLayout(screen).apply {
             setBackgroundColor(Color.BLACK)
             addView(picture, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
-            if (!tv) addView(poster, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+            if (!tv) addView(cover, FrameLayout.LayoutParams(-1, -1))
             addView(stopped, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
         }
         val root: View = if (tv) LinearLayout(screen).apply {
@@ -696,13 +718,13 @@ class CallActivity : Activity(), MuseScreen {
             room.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ -> Charm.lift(v.width, v.height).let { picture.translationY = -it; poster.translationY = -it } }
             addView(LinearLayout(screen).apply {
                 gravity = Gravity.TOP
-                setPadding(screen.dp(14), screen.dp(12), screen.dp(14), 0)
+                setPadding(screen.dp(9), screen.dp(10), screen.dp(9), 0)
                 // Narrow, one over the other: it has to fit beside Muse's head.
                 addView(LinearLayout(screen).apply {
                     orientation = LinearLayout.VERTICAL
                     gravity = Gravity.CENTER_HORIZONTAL
                     background = Charm.sweet(screen, Charm.CREAM, Charm.CREAM_EDGE, shine = false)
-                    setPadding(screen.dp(14), screen.dp(7), screen.dp(14), screen.dp(11))
+                    setPadding(screen.dp(11), screen.dp(7), screen.dp(11), screen.dp(11))
                     addView(sign, LinearLayout.LayoutParams(screen.dp(36), screen.dp(22)))
                     addView(status, LinearLayout.LayoutParams(-2, -2))
                 }, LinearLayout.LayoutParams(-2, -2))
@@ -712,11 +734,11 @@ class CallActivity : Activity(), MuseScreen {
         }
     }
 
-    /** As large as its room allows in the picture's own shape; 16:9 until that is known. With [zoom] it may be higher than its room, never wider. */
+    /** As large as its room allows in the picture's own shape; 16:9 until that is known. On a cover screen it leaves [side] free left and right. */
     private class PictureView(context: Context) : SurfaceView(context) {
         private var pictureWidth = 16
         private var pictureHeight = 9
-        var zoom = 1f
+        var side = 0
 
         fun setPictureSize(width: Int, height: Int) {
             if (width <= 0 || height <= 0 || width == pictureWidth && height == pictureHeight) return
@@ -725,7 +747,7 @@ class CallActivity : Activity(), MuseScreen {
         }
 
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-            val (width, height) = Charm.fit(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.getSize(heightMeasureSpec), pictureWidth, pictureHeight, zoom)
+            val (width, height) = Charm.fit(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.getSize(heightMeasureSpec), pictureWidth, pictureHeight, side)
             setMeasuredDimension(width, height)
         }
     }

@@ -42,19 +42,19 @@ import kotlin.math.sin
  * words with a moving sign, and End. [CallActivity] puts them together; nothing here starts or ends a call by itself.
  */
 internal object Charm {
-    /** Muse leaves room above and below: this much larger, only that empty room is cut off. */
-    const val ZOOM = 1.15f
+    /** What stays free on each side of Muse on a cover screen: the state and Hang up stand there, and Muse's hands must not go under them. */
+    const val SIDE_DP = 112
     /** On a nearly square cover screen Muse stands this much higher, so that its belly is above the cameras in the lowest quarter. */
     private const val COVER_LIFT = 0.05f
     /** Muse's usual picture, for the button's place before there is a still. */
     const val USUAL_WIDTH = 354
     const val USUAL_HEIGHT = 608
 
-    /** The size of a picture of [pw] x [ph] in a room of [width] x [height]: up to [zoom] times the room's height, never wider than it. */
-    fun fit(width: Int, height: Int, pw: Int, ph: Int, zoom: Float): Pair<Int, Int> {
-        val high = (height * zoom).toInt()
-        return if (width.toLong() * ph <= high.toLong() * pw) width to (width.toLong() * ph / pw).toInt()
-        else (high.toLong() * pw / ph).toInt() to high
+    /** The size of a picture of [pw] x [ph], whole, in a room of [width] x [height]. A cover screen keeps [side] free left and right. */
+    fun fit(width: Int, height: Int, pw: Int, ph: Int, side: Int = 0): Pair<Int, Int> {
+        val wide = if (height <= width * 5 / 4) (width - 2 * side).coerceAtLeast(width / 3) else width
+        return if (wide.toLong() * ph <= height.toLong() * pw) wide to (wide.toLong() * ph / pw).toInt()
+        else (height.toLong() * pw / ph).toInt() to height
     }
 
     /** How far Muse moves up on a screen of [width] x [height]. */
@@ -244,7 +244,7 @@ internal class PosterView(context: Context) : View(context) {
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val bitmap = picture ?: return setMeasuredDimension(0, 0)
-        val (w, h) = Charm.fit(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.getSize(heightMeasureSpec), bitmap.width, bitmap.height, Charm.ZOOM)
+        val (w, h) = Charm.fit(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.getSize(heightMeasureSpec), bitmap.width, bitmap.height, context.dp(Charm.SIDE_DP))
         setMeasuredDimension(w, h)
     }
 
@@ -430,12 +430,12 @@ internal class CharmIdle(context: Context, onTalk: () -> Unit, onMore: () -> Uni
         val width = root.width; val height = root.height
         if (width == 0 || height == 0) return
         val still = CharmStill.bitmap
-        val (pw, ph) = Charm.fit(width, height, still?.width ?: Charm.USUAL_WIDTH, still?.height ?: Charm.USUAL_HEIGHT, Charm.ZOOM)
+        val (pw, ph) = Charm.fit(width, height, still?.width ?: Charm.USUAL_WIDTH, still?.height ?: Charm.USUAL_HEIGHT, root.context.dp(Charm.SIDE_DP))
         val lift = Charm.lift(width, height)
         val top = (height - ph) / 2f - lift
         poster.translationY = -lift
         belly.pivotX = width / 2f; belly.pivotY = top + ph * PosterView.FEET
-        val size = (pw * SIZE).toInt().coerceIn(root.context.dp(128), root.context.dp(200))
+        val size = (pw * SIZE).toInt().coerceIn(root.context.dp(124), root.context.dp(200))
         val x = (width / 2f + pw * (BELLY_X - 0.5f) - size / 2f).toInt()
         val y = (top + ph * BELLY_Y - size / 2f).toInt()
         val at = talk.layoutParams as FrameLayout.LayoutParams
