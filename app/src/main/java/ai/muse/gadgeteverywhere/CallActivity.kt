@@ -456,7 +456,7 @@ class CallActivity : Activity(), MuseScreen {
             // The live picture is there once it has really been drawn; not every decoder says so, hence the time.
             val live = sized && ((picture?.renderedFrames ?: 0) >= framesBefore + 3 || SystemClock.elapsedRealtime() - sizedSince > DRAWN_MS)
             if (live && pictureSince == 0L) pictureSince = SystemClock.elapsedRealtime() else if (!live) pictureSince = 0L
-            if (!live && !stopped) video.poster.show(CharmStill.bitmap)
+            if (!live && !stopped) video.poster.show(CharmStill.shown)
             video.curtain(!live && !stopped, stopped)
             // Muse stands on white, so white beside the picture makes it look as wide as the screen.
             video.room.setBackgroundColor(if (stopped) Color.BLACK else Color.WHITE)
@@ -653,6 +653,8 @@ class CallActivity : Activity(), MuseScreen {
         }
         /** The last still, until the live picture comes. It lies over the picture, which is black until then. */
         val poster = PosterView(screen).apply { live(0.8f) }
+        private val edges = SoftEdges(screen, picture)
+        init { picture.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> edges.invalidate() } }
         /** White behind the still: it sways, and beside it the picture's black would show. */
         private val cover = FrameLayout(screen).apply {
             setBackgroundColor(Color.WHITE)
@@ -694,7 +696,7 @@ class CallActivity : Activity(), MuseScreen {
         val room = FrameLayout(screen).apply {
             setBackgroundColor(Color.BLACK)
             addView(picture, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
-            if (!tv) addView(cover, FrameLayout.LayoutParams(-1, -1))
+            if (!tv) { addView(edges, FrameLayout.LayoutParams(-1, -1)); addView(cover, FrameLayout.LayoutParams(-1, -1)) }
             addView(stopped, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
         }
         val root: View = if (tv) LinearLayout(screen).apply {

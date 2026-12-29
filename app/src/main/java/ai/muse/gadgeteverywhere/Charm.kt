@@ -10,6 +10,7 @@ import android.graphics.Color
 import android.graphics.ColorFilter
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.LinearGradient
 import android.graphics.PixelFormat
 import android.graphics.RadialGradient
 import android.graphics.Rect
@@ -182,6 +183,48 @@ internal class SoftShadow : Drawable() {
     @Deprecated("Deprecated in Java") override fun getOpacity() = PixelFormat.TRANSLUCENT
 }
 
+/** Who waits on the screen until the first video call has brought Muse: a small cloud, asleep. In the size of Muse's usual picture. */
+internal object SleepyCloud {
+    val bitmap: Bitmap by lazy {
+        Bitmap.createBitmap(Charm.USUAL_WIDTH, Charm.USUAL_HEIGHT, Bitmap.Config.ARGB_8888).also { draw(Canvas(it)) }
+    }
+
+    private fun draw(canvas: Canvas) {
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        canvas.drawColor(Color.WHITE)
+        fun puffs(color: Int, down: Float) {
+            paint.color = color
+            for ((x, y, r) in listOf(Triple(177f, 195f, 92f), Triple(105f, 240f, 66f), Triple(249f, 240f, 66f), Triple(103f, 350f, 88f),
+                Triple(251f, 350f, 88f), Triple(177f, 330f, 110f), Triple(130f, 430f, 78f), Triple(224f, 430f, 78f))) canvas.drawCircle(x, y + down, r, paint)
+        }
+        puffs(0xFFCFC2EE.toInt(), 9f)
+        puffs(0xFFE9E1FB.toInt(), 0f)
+        paint.color = 0xFFFFC7D1.toInt()
+        canvas.drawOval(106f, 214f, 138f, 234f, paint); canvas.drawOval(216f, 214f, 248f, 234f, paint)
+        paint.color = 0xFF5A4B7A.toInt(); paint.style = Paint.Style.STROKE; paint.strokeWidth = 5f; paint.strokeCap = Paint.Cap.ROUND
+        canvas.drawArc(124f, 184f, 154f, 208f, 15f, 150f, false, paint); canvas.drawArc(200f, 184f, 230f, 208f, 15f, 150f, false, paint)
+        canvas.drawArc(167f, 212f, 187f, 226f, 20f, 140f, false, paint)
+        paint.style = Paint.Style.FILL; paint.typeface = Typeface.DEFAULT_BOLD; paint.color = 0xFFB7A6E3.toInt()
+        for ((x, y, size) in listOf(Triple(262f, 140f, 30f), Triple(288f, 108f, 38f), Triple(318f, 70f, 48f))) { paint.textSize = size; canvas.drawText("z", x, y, paint) }
+    }
+}
+
+/** Lets the live picture's sides end softly: Muse's hands can reach beyond what Muse's servers send, and a hard edge would cut them off. */
+internal class SoftEdges(context: Context, private val picture: View) : View(context) {
+    private val paint = Paint()
+    init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
+    override fun onDraw(canvas: Canvas) {
+        val left = picture.left.toFloat(); val right = picture.right.toFloat()
+        val soft = (right - left) * 0.055f
+        if (soft < 1f || picture.visibility != VISIBLE) return
+        val clear = 0x00FFFFFF
+        paint.shader = LinearGradient(left, 0f, left + soft, 0f, intArrayOf(Color.WHITE, 0xB0FFFFFF.toInt(), clear), floatArrayOf(0f, 0.4f, 1f), Shader.TileMode.CLAMP)
+        canvas.drawRect(left - 2f, 0f, left + soft, height.toFloat(), paint)
+        paint.shader = LinearGradient(right, 0f, right - soft, 0f, intArrayOf(Color.WHITE, 0xB0FFFFFF.toInt(), clear), floatArrayOf(0f, 0.4f, 1f), Shader.TileMode.CLAMP)
+        canvas.drawRect(right - soft, 0f, right + 2f, height.toFloat(), paint)
+    }
+}
+
 /** What the sign and the words tell. A video call has no sign of thinking: Muse does not send one. */
 internal enum class CharmState(val color: Int, val label: Int) {
     CONNECTING(0xFFF5A623.toInt(), R.string.charm_connecting),
@@ -288,6 +331,9 @@ internal object CharmStill {
     private const val TAG = "CharmStill"
     @Volatile var bitmap: Bitmap? = null; private set
     private var asked = false
+    private var read = false
+    /** What to show between calls: Muse's still, or the cloud once it is known that there is none. */
+    val shown: Bitmap? get() = bitmap ?: if (read) SleepyCloud.bitmap else null
     private val main = Handler(Looper.getMainLooper())
     private fun file(context: Context) = File(context.filesDir, "charm_still.jpg")
 
@@ -297,8 +343,8 @@ internal object CharmStill {
         asked = true
         val file = file(context.applicationContext)
         Thread({
-            val read = try { if (file.isFile) BitmapFactory.decodeFile(file.path) else null } catch (_: Exception) { null }
-            main.post { if (read != null && bitmap == null) { bitmap = read; then() } }
+            val found = try { if (file.isFile) BitmapFactory.decodeFile(file.path) else null } catch (_: Exception) { null }
+            main.post { read = true; if (bitmap == null) bitmap = found; then() }
         }, "charm-still").start()
     }
 
@@ -341,8 +387,9 @@ internal class CharmIdle(context: Context, onTalk: () -> Unit, onMore: () -> Uni
         contentDescription = context.getString(R.string.charm_talk)
         background = FloatingBubble(BUBBLE)
         includeFontPadding = false
-        setCompoundDrawablesRelativeWithIntrinsicBounds(null, SmileBubble(context.dp(44)), null, null)
-        compoundDrawablePadding = context.dp(2)
+        setCompoundDrawablesRelativeWithIntrinsicBounds(null, SmileBubble(context.dp(42)), null, null)
+        compoundDrawablePadding = context.dp(1)
+        gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL   // the word right under the face, not in the middle of what is left
         minWidth = 0; minimumWidth = 0
         setOnClickListener { onTalk() }
         setOnTouchListener { v, event ->
@@ -429,7 +476,7 @@ internal class CharmIdle(context: Context, onTalk: () -> Unit, onMore: () -> Uni
     private fun place() {
         val width = root.width; val height = root.height
         if (width == 0 || height == 0) return
-        val still = CharmStill.bitmap
+        val still = CharmStill.shown
         val (pw, ph) = Charm.fit(width, height, still?.width ?: Charm.USUAL_WIDTH, still?.height ?: Charm.USUAL_HEIGHT, root.context.dp(Charm.SIDE_DP))
         val lift = Charm.lift(width, height)
         val top = (height - ph) / 2f - lift
@@ -442,7 +489,7 @@ internal class CharmIdle(context: Context, onTalk: () -> Unit, onMore: () -> Uni
         if (at.width == size && at.leftMargin == x && at.topMargin == y) return
         root.post {
             at.width = size; at.height = size; at.leftMargin = x; at.topMargin = y
-            val content = root.context.dp(44 + 2 + 23)
+            val content = root.context.dp(42 + 1 + 22)
             talk.setPadding(0, ((size - content) / 2).coerceAtLeast(0), 0, 0)
             talk.layoutParams = at
             val wide = (size * BUBBLE * 1.12f).toInt(); val flat = (size * BUBBLE * 0.98f).toInt()
@@ -455,7 +502,7 @@ internal class CharmIdle(context: Context, onTalk: () -> Unit, onMore: () -> Uni
         talk.alpha = if (canTalk) 1f else 0.55f
         if (message.text.toString() != text) message.text = text
         message.visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
-        poster.show(CharmStill.bitmap)
+        poster.show(CharmStill.shown)
         place()
     }
 
@@ -465,6 +512,6 @@ internal class CharmIdle(context: Context, onTalk: () -> Unit, onMore: () -> Uni
         const val BELLY_Y = 0.60f
         const val SIZE = 0.60f
         /** The bubble itself is smaller than what takes the press. */
-        const val BUBBLE = 0.70f
+        const val BUBBLE = 0.80f
     }
 }
