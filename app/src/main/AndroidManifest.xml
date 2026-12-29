@@ -108,6 +108,17 @@
         <activity android:name=".ReportActivity" android:exported="false" />
         <activity android:name=".DisplayActivity" android:exported="false" android:launchMode="singleTop" />
         <activity android:name=".CallActivity" android:exported="false" android:launchMode="singleTop" />
+        <!-- A second icon: the big button for a small cover screen. It never dials by itself, because Muse can open apps but must not open the microphone. -->
+        <activity-alias
+            android:name=".CharmLauncher"
+            android:targetActivity=".CallActivity"
+            android:exported="true"
+            android:label="@string/charm_name">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
         <activity android:name=".VoiceActivity" android:exported="false" android:windowSoftInputMode="stateHidden" />
         <activity android:name=".CameraActivity" android:exported="false" />
         <service

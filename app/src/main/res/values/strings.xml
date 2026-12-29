@@ -895,4 +895,13 @@
     <string name="error_alarm_count" tools:ignore="PluralsCandidate">at most %1$d alarms and timers</string>
     <!-- %1$d: the longest timer in seconds, seven days. -->
     <string name="error_timer_seconds">seconds must be 1..%1$d</string>
+    <!-- The cover screen: its icon, its one big button, and the button to the ordinary call screen -->
+    <string name="charm_name">Muse Call</string>
+    <string name="charm_talk">Talk to Muse</string>
+    <string name="charm_more">More call options</string>
+    <!-- Short, because they stand beside Muse's head or on its belly -->
+    <string name="charm_talk_short">Talk</string>
+    <string name="charm_connecting">Connecting</string>
+    <string name="charm_listening">Listening</string>
+    <string name="charm_speaking">Speaking</string>
 </resources>

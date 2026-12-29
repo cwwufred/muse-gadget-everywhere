@@ -686,4 +686,13 @@
     <string name="error_alarm_label">名稱不能超過 100 個字元</string>
     <string name="error_alarm_count">鬧鐘和計時器最多只能設定 %1$d 個</string>
     <string name="error_timer_seconds">秒數須介於 1 到 %1$d 之間</string>
+    <!-- The cover screen: its icon, its one big button, and the button to the ordinary call screen -->
+    <string name="charm_name">Muse 對話</string>
+    <string name="charm_talk">跟 Muse 說話</string>
+    <string name="charm_more">更多通話選項</string>
+    <!-- Short, because they stand beside Muse's head or on its belly -->
+    <string name="charm_talk_short">說話</string>
+    <string name="charm_connecting">連線中</string>
+    <string name="charm_listening">聆聽中</string>
+    <string name="charm_speaking">回答中</string>
 </resources>

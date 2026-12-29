@@ -10,6 +10,7 @@ import android.media.AudioTrack
 import android.media.MediaRecorder
 import android.os.Build
 import android.os.Process
+import android.os.SystemClock
 import android.util.Log
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -138,6 +139,12 @@ class CallAudio(
     /** Frames evicted from the full capture queue since the last [clearCapture]. */
     @Volatile var captureDropped: Int = 0
         private set
+
+    /** When the last sound that can be heard was queued (elapsedRealtime). A video call's sound never pauses, so [pendingPlayback] does not tell. */
+    @Volatile private var lastHeard = 0L
+
+    /** Muse has said something in the last half second. */
+    fun isSpeaking(): Boolean = !closed && lastHeard != 0L && SystemClock.elapsedRealtime() - lastHeard < SPEAKING_MS
 
     /** Total bytes handed to the speaker. */
     @Volatile var playbackBytes: Long = 0
@@ -332,9 +339,17 @@ class CallAudio(
             if (queuedBytes + pcm.size > MAX_QUEUE) return -1
             queue.addLast(pcm.copyOf())
             queuedBytes += pcm.size
+            if (audible(pcm)) lastHeard = SystemClock.elapsedRealtime()
             lock.notifyAll()
             return pending + pcm.size
         }
+    }
+
+    /** PCM16LE louder than the quiet that upstream's calls send between replies. */
+    private fun audible(pcm: ByteArray): Boolean {
+        var sum = 0.0
+        for (i in 0 until pcm.size - 1 step 2) { val s = (pcm[i].toInt() and 0xFF) or (pcm[i + 1].toInt() shl 8); sum += s.toDouble() * s }
+        return sqrt(sum / (pcm.size / 2)) > AUDIBLE_RMS
     }
 
     /** Discard what has not been heard yet; returns how many bytes that was. */
@@ -605,6 +620,8 @@ class CallAudio(
         const val MAX_QUEUE = 8 * FRAME_BYTES
         const val TRACK_BUFFER = 4 * FRAME_BYTES
         const val SLICE_BYTES = 480
+        const val SPEAKING_MS = 500L
+        const val AUDIBLE_RMS = 300
         /** No new sound for this long, and a speaker that has not started will not start by itself. */
         const val NO_MORE_MS = 200L
     }

@@ -686,4 +686,13 @@
     <string name="error_alarm_label">名前は 100 文字以内にしてください</string>
     <string name="error_alarm_count">アラームとタイマーは合わせて %1$d 件までです</string>
     <string name="error_timer_seconds">秒数は 1～%1$d の範囲で指定してください</string>
+    <!-- The cover screen: its icon, its one big button, and the button to the ordinary call screen -->
+    <string name="charm_name">Muse 通話</string>
+    <string name="charm_talk">Muse と話す</string>
+    <string name="charm_more">その他の通話オプション</string>
+    <!-- Short, because they stand beside Muse's head or on its belly -->
+    <string name="charm_talk_short">話す</string>
+    <string name="charm_connecting">接続中</string>
+    <string name="charm_listening">聞いています</string>
+    <string name="charm_speaking">お話し中</string>
 </resources>

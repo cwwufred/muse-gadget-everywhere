@@ -1,0 +1,353 @@
+package ai.muse.gadgeteverywhere
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.ColorFilter
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PixelFormat
+import android.graphics.Typeface
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.util.Log
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.PixelCopy
+import android.view.SurfaceView
+import android.view.View
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.OvershootInterpolator
+import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.TextView
+import ai.muse.gadgeteverywhere.Ui.dp
+import java.io.File
+import kotlin.math.sin
+
+/**
+ * The pieces of the call screen for a small cover screen: Muse as wide as the screen, one big button to talk, the state in
+ * words with a moving sign, and End. [CallActivity] puts them together; nothing here starts or ends a call by itself.
+ */
+internal object Charm {
+    /** Muse leaves room above and below: this much larger, only that empty room is cut off. */
+    const val ZOOM = 1.15f
+    /** On a nearly square cover screen Muse stands this much higher, so that its belly is above the cameras in the lowest quarter. */
+    private const val COVER_LIFT = 0.05f
+    /** Muse's usual picture, for the button's place before there is a still. */
+    const val USUAL_WIDTH = 354
+    const val USUAL_HEIGHT = 608
+
+    /** The size of a picture of [pw] x [ph] in a room of [width] x [height]: up to [zoom] times the room's height, never wider than it. */
+    fun fit(width: Int, height: Int, pw: Int, ph: Int, zoom: Float): Pair<Int, Int> {
+        val high = (height * zoom).toInt()
+        return if (width.toLong() * ph <= high.toLong() * pw) width to (width.toLong() * ph / pw).toInt()
+        else (high.toLong() * pw / ph).toInt() to high
+    }
+
+    /** How far Muse moves up on a screen of [width] x [height]. */
+    fun lift(width: Int, height: Int): Float =
+        if (width > 0 && height in (width * 9 / 10)..(width * 5 / 4)) height * COVER_LIFT else 0f
+
+    const val CREAM = 0xFFFFF8EE.toInt()
+    const val COCOA = 0xFF5B3A29.toInt()
+    const val PEACH = 0xFFFFB59A.toInt()
+    const val PEACH_EDGE = 0xFFE98C6E.toInt()
+    const val BERRY = 0xFFDB3F66.toInt()
+    const val BERRY_EDGE = 0xFFA92A4C.toInt()
+    const val CREAM_EDGE = 0xFFEBD9C3.toInt()
+
+    /** A soft sweet: [color] on a thicker lower edge, with a light spot along the top. */
+    fun sweet(context: Context, color: Int, edge: Int, shine: Boolean = true): LayerDrawable {
+        fun round(c: Int) = GradientDrawable().apply { setColor(c); cornerRadius = context.dp(60).toFloat() }
+        val thick = context.dp(5)
+        val layers = if (shine) arrayOf(round(edge), round(color), round(0x59FFFFFF)) else arrayOf(round(edge), round(color))
+        return LayerDrawable(layers).apply {
+            setLayerInset(1, 0, 0, 0, thick)
+            if (shine) {
+                setLayerInset(2, context.dp(22), context.dp(5), context.dp(22), 0)
+                setLayerHeight(2, context.dp(5))
+                setLayerGravity(2, Gravity.TOP or Gravity.FILL_HORIZONTAL)
+            }
+        }
+    }
+
+    /** Gives way under the finger and springs back. */
+    @SuppressLint("ClickableViewAccessibility")   // it only watches: the click stays the button's own
+    fun squish(view: View) = view.setOnTouchListener { v, event ->
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> v.animate().scaleX(0.93f).scaleY(0.88f).setDuration(80).setInterpolator(DecelerateInterpolator())
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> v.animate().scaleX(1f).scaleY(1f).setDuration(380).setInterpolator(OvershootInterpolator(4f))
+        }
+        false
+    }
+
+    fun button(context: Context, text: String, color: Int, edge: Int, ink: Int, sizeSp: Float): Button = Button(context).apply {
+        this.text = text
+        isAllCaps = false
+        textSize = sizeSp
+        setTextColor(ink)
+        typeface = Typeface.create("sans-serif-rounded", Typeface.BOLD)
+        background = sweet(context, color, edge)
+        stateListAnimator = null
+        minHeight = context.dp(50); minimumHeight = context.dp(50)
+        squish(this)
+    }
+}
+
+/** A speech bubble that smiles, for the big button. */
+internal class SmileBubble(private val size: Int) : Drawable() {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val tail = Path()
+    override fun getIntrinsicWidth() = size
+    override fun getIntrinsicHeight() = size
+    override fun draw(canvas: Canvas) {
+        val u = bounds.width() / 24f
+        canvas.save(); canvas.translate(bounds.left.toFloat(), bounds.top.toFloat())
+        paint.style = Paint.Style.FILL; paint.color = Color.WHITE
+        canvas.drawRoundRect(1 * u, 2 * u, 23 * u, 19 * u, 8.5f * u, 8.5f * u, paint)
+        tail.rewind(); tail.moveTo(6 * u, 17 * u); tail.lineTo(5 * u, 23 * u); tail.lineTo(12 * u, 18.5f * u); tail.close()
+        canvas.drawPath(tail, paint)
+        paint.color = 0xFFFFC2B8.toInt()
+        canvas.drawCircle(5.6f * u, 12.4f * u, 1.7f * u, paint); canvas.drawCircle(18.4f * u, 12.4f * u, 1.7f * u, paint)
+        paint.color = Charm.COCOA
+        canvas.drawCircle(8.4f * u, 9.4f * u, 1.3f * u, paint); canvas.drawCircle(15.6f * u, 9.4f * u, 1.3f * u, paint)
+        paint.style = Paint.Style.STROKE; paint.strokeWidth = 1.3f * u; paint.strokeCap = Paint.Cap.ROUND
+        canvas.drawArc(9.6f * u, 9.4f * u, 14.4f * u, 14.2f * u, 20f, 140f, false, paint)
+        canvas.restore()
+    }
+    override fun setAlpha(alpha: Int) {}
+    override fun setColorFilter(filter: ColorFilter?) {}
+    @Deprecated("Deprecated in Java") override fun getOpacity() = PixelFormat.TRANSLUCENT
+}
+
+/** What the sign and the words tell. A video call has no sign of thinking: Muse does not send one. */
+internal enum class CharmState(val color: Int, val label: Int) {
+    CONNECTING(0xFFF5A623.toInt(), R.string.charm_connecting),
+    LISTENING(0xFF4DB380.toInt(), R.string.charm_listening),
+    SPEAKING(0xFFEF5F83.toInt(), R.string.charm_speaking),
+}
+
+/** Three beads: they hop while it connects, swell with the user's voice while Muse listens, and are hopping hearts while it speaks. */
+internal class StateSign(context: Context) : View(context) {
+    var state = CharmState.CONNECTING
+        set(value) { if (field != value) { field = value; invalidate() } }
+    /** The microphone, 0 to 1. */
+    var level = 0f
+    private var shown = 0f
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val heart = Path()
+
+    init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
+
+    override fun onDraw(canvas: Canvas) {
+        val t = SystemClock.uptimeMillis() % 3_600_000 / 1000f
+        shown += ((level * 6f).coerceIn(0f, 1f) - shown) * 0.25f
+        paint.color = state.color
+        val step = width / 3f
+        for (i in 0 until 3) {
+            val hop = maxOf(0f, sin(t * (if (state == CharmState.SPEAKING) 8f else 6f) - i * 0.9f)) * height * 0.28f
+            val x = step * (i + 0.5f)
+            when (state) {
+                CharmState.CONNECTING -> canvas.drawCircle(x, height * 0.62f - hop, step * 0.32f, paint)
+                CharmState.LISTENING -> canvas.drawCircle(x, height / 2f, step * (0.24f + 0.24f * shown * (if (i == 1) 1f else 0.7f)), paint)
+                CharmState.SPEAKING -> heart(canvas, x, height * 0.6f - hop, step * 0.46f)
+            }
+        }
+        if (isShown) postInvalidateOnAnimation()
+    }
+
+    private fun heart(canvas: Canvas, x: Float, y: Float, r: Float) {
+        heart.rewind()
+        heart.moveTo(x, y + r)
+        heart.cubicTo(x - r * 1.5f, y, x - r * 0.9f, y - r * 1.2f, x, y - r * 0.4f)
+        heart.cubicTo(x + r * 0.9f, y - r * 1.2f, x + r * 1.5f, y, x, y + r)
+        heart.close()
+        canvas.drawPath(heart, paint)
+    }
+}
+
+/** The last still of the user's own Muse, in the size and place of the live picture. */
+internal class PosterView(context: Context) : ImageView(context) {
+    private var picture: Bitmap? = null
+    init { scaleType = ScaleType.FIT_XY; importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
+
+    fun show(bitmap: Bitmap?) {
+        if (bitmap === picture) return
+        picture = bitmap
+        setImageBitmap(bitmap)
+        requestLayout()
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val bitmap = picture ?: return setMeasuredDimension(0, 0)
+        val (w, h) = Charm.fit(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.getSize(heightMeasureSpec), bitmap.width, bitmap.height, Charm.ZOOM)
+        setMeasuredDimension(w, h)
+    }
+
+    /** It breathes and sways a little: slowly while it waits for the user, faster while it connects. */
+    private var beat = 0f
+    fun live(perSecond: Float) { beat = perSecond; invalidate() }
+    /** Follows the swaying, so that what lies on Muse moves with it: scale across, scale up, degrees. */
+    var onSway: ((Float, Float, Float) -> Unit)? = null
+
+    override fun onDraw(canvas: Canvas) {
+        if (beat > 0f) {
+            val t = SystemClock.uptimeMillis() % 3_600_000 / 1000f * beat
+            val wave = sin(t * 6.2832f)
+            val turn = 0.7f * sin(t * 3.1416f)
+            canvas.scale(1f + 0.006f * wave, 1f + 0.014f * wave, width / 2f, height * FEET)
+            canvas.rotate(turn, width / 2f, height * FEET)
+            onSway?.invoke(1f + 0.006f * wave, 1f + 0.014f * wave, turn)
+        }
+        super.onDraw(canvas)
+        if (beat > 0f && picture != null && isShown) postInvalidateOnAnimation()
+    }
+
+    companion object {
+        /** Where it stands, as a part of its height: the point that does not move. */
+        const val FEET = 0.85f
+    }
+}
+
+/**
+ * Keeps one still of Muse from the user's own video call, so that the cover screen shows it between calls. It lies in the
+ * app's private files, is made anew in every video call, and is never sent anywhere.
+ */
+internal object CharmStill {
+    private const val TAG = "CharmStill"
+    @Volatile var bitmap: Bitmap? = null; private set
+    private var asked = false
+    private val main = Handler(Looper.getMainLooper())
+    private fun file(context: Context) = File(context.filesDir, "charm_still.jpg")
+
+    /** Main thread; [then] runs there once it has been read. */
+    fun load(context: Context, then: () -> Unit) {
+        if (asked) return
+        asked = true
+        val file = file(context.applicationContext)
+        Thread({
+            val read = try { if (file.isFile) BitmapFactory.decodeFile(file.path) else null } catch (_: Exception) { null }
+            main.post { if (read != null && bitmap == null) { bitmap = read; then() } }
+        }, "charm-still").start()
+    }
+
+    /** Copies what [view] shows now. Main thread. */
+    fun take(view: SurfaceView, pictureWidth: Int, pictureHeight: Int) {
+        if (pictureWidth <= 0 || pictureHeight <= 0 || !view.holder.surface.isValid) return
+        val high = minOf(pictureHeight, 1440)
+        val copy = Bitmap.createBitmap((pictureWidth.toLong() * high / pictureHeight).toInt().coerceAtLeast(1), high, Bitmap.Config.ARGB_8888)
+        val file = file(view.context.applicationContext)
+        try {
+            PixelCopy.request(view, copy, { result ->
+                if (result == PixelCopy.SUCCESS && !blank(copy)) {
+                    bitmap = copy
+                    Thread({
+                        try { file.outputStream().use { copy.compress(Bitmap.CompressFormat.JPEG, 92, it) } }
+                        catch (e: Exception) { Log.w(TAG, "not saved: ${e.javaClass.simpleName}") }
+                    }, "charm-still").start()
+                }
+            }, main)
+        } catch (e: IllegalArgumentException) { Log.w(TAG, "no still: ${e.javaClass.simpleName}") }
+    }
+
+    /** One colour all over, as before the first picture. */
+    private fun blank(b: Bitmap): Boolean {
+        val first = b.getPixel(b.width / 2, b.height / 2)
+        for (y in 1..11) for (x in 1..7) if (b.getPixel(b.width * x / 8, b.height * y / 12) != first) return false
+        return true
+    }
+}
+
+/** Between calls: Muse's still with a round button on its belly, and one line when something is wrong. */
+internal class CharmIdle(context: Context, onTalk: () -> Unit, onMore: () -> Unit) {
+    val poster = PosterView(context).apply { live(0.25f) }
+    val talk: Button = Charm.button(context, context.getString(R.string.charm_talk_short), Charm.PEACH, Charm.PEACH_EDGE, Charm.COCOA, 19f).apply {
+        tag = "charm_talk"
+        contentDescription = context.getString(R.string.charm_talk)
+        background = Charm.sweet(context, Charm.PEACH, Charm.PEACH_EDGE, shine = false)
+        includeFontPadding = false
+        setCompoundDrawablesRelativeWithIntrinsicBounds(null, SmileBubble(context.dp(44)), null, null)
+        compoundDrawablePadding = context.dp(2)
+        minWidth = 0; minimumWidth = 0
+        setOnClickListener { onTalk() }
+    }
+    val message: TextView = TextView(context).apply {
+        tag = "charm_message"
+        textSize = 14f
+        setTextColor(Charm.COCOA)
+        background = Charm.sweet(context, Charm.CREAM, Charm.CREAM_EDGE, shine = false)
+        setPadding(context.dp(16), context.dp(7), context.dp(16), context.dp(12))
+        maxLines = 3
+        accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        visibility = View.GONE
+    }
+    /** To the ordinary call screen, with voice calls and the transcript. */
+    private val more = Charm.button(context, "⋯", Charm.CREAM, Charm.CREAM_EDGE, Charm.COCOA, 20f).apply {
+        tag = "charm_more"
+        contentDescription = context.getString(R.string.charm_more)
+        minWidth = context.dp(56); minimumWidth = context.dp(56)
+        setPadding(0, 0, 0, context.dp(5))
+        setOnClickListener { onMore() }
+    }
+    /** Lies over the still and moves as it does. */
+    private val belly = FrameLayout(context).apply { clipChildren = false; addView(talk, FrameLayout.LayoutParams(0, 0)) }
+    val root = FrameLayout(context).apply {
+        tag = "charm_idle"
+        setBackgroundColor(Color.WHITE)
+        addView(poster, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+        addView(belly, FrameLayout.LayoutParams(-1, -1))
+        addView(message, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { topMargin = context.dp(12); marginStart = context.dp(14); marginEnd = context.dp(84) })
+        addView(more, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { topMargin = context.dp(12); marginEnd = context.dp(14) })
+        addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> place() }
+    }
+
+    init { poster.onSway = { across, up, turn -> belly.scaleX = across; belly.scaleY = up; belly.rotation = turn } }
+
+    /** Puts the button on the belly of the picture as it is on this screen. */
+    private fun place() {
+        val width = root.width; val height = root.height
+        if (width == 0 || height == 0) return
+        val still = CharmStill.bitmap
+        val (pw, ph) = Charm.fit(width, height, still?.width ?: Charm.USUAL_WIDTH, still?.height ?: Charm.USUAL_HEIGHT, Charm.ZOOM)
+        val lift = Charm.lift(width, height)
+        val top = (height - ph) / 2f - lift
+        poster.translationY = -lift
+        belly.pivotX = width / 2f; belly.pivotY = top + ph * PosterView.FEET
+        val size = (pw * SIZE).toInt().coerceIn(root.context.dp(96), root.context.dp(150))
+        val x = (width / 2f + pw * (BELLY_X - 0.5f) - size / 2f).toInt()
+        val y = (top + ph * BELLY_Y - size / 2f).toInt()
+        val at = talk.layoutParams as FrameLayout.LayoutParams
+        if (at.width == size && at.leftMargin == x && at.topMargin == y) return
+        root.post {
+            at.width = size; at.height = size; at.leftMargin = x; at.topMargin = y
+            val content = root.context.dp(44 + 2 + 23)
+            talk.setPadding(0, ((size - content) / 2 - root.context.dp(3)).coerceAtLeast(0), 0, root.context.dp(5))
+            talk.layoutParams = at
+        }
+    }
+
+    fun update(canTalk: Boolean, text: String) {
+        talk.isEnabled = canTalk
+        talk.alpha = if (canTalk) 1f else 0.5f
+        if (message.text.toString() != text) message.text = text
+        message.visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
+        poster.show(CharmStill.bitmap)
+        place()
+    }
+
+    private companion object {
+        /** The belly's middle and the button's width, as parts of Muse's picture. */
+        const val BELLY_X = 0.515f
+        const val BELLY_Y = 0.60f
+        const val SIZE = 0.42f
+    }
+}

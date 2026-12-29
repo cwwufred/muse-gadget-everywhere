@@ -146,6 +146,9 @@ object CallSession {
     /** Microphone level of the running call, 0 to 1. */
     fun level(): Float = synchronized(lock) { if (localReason == null) audio else null }?.level() ?: 0f
 
+    /** Whether Muse can be heard now, also in a video call, whose [state] does not tell. */
+    fun isSpeaking(): Boolean = synchronized(lock) { if (localReason == null) audio else null }?.isSpeaking() ?: false
+
     fun isActive(): Boolean = synchronized(lock) { runActive }
 
     private fun changed() { main.post { observers.forEach { it() } } }
